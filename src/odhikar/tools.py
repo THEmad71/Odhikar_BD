@@ -220,6 +220,14 @@ def fine_lookup(
 
     for row in rows:
 
+        # Never use pending/rejected legal records.
+        law_status = str(
+            row["law_status"] or ""
+        ).strip().casefold()
+
+        if law_status != "in_force":
+            continue
+
         aliases = load_json_list(
             row["aliases_banglish"]
         )
