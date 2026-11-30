@@ -1,3 +1,4 @@
+from langchain_core.messages import SystemMessage
 
 # ============================================================
 # ODHIKAR BD - LANGGRAPH ENGINE
@@ -274,7 +275,6 @@ def chatbot(state: MessagesState):
                 for m in current_turn
             ):
                 from src.odhikar.llm import llm
-                from langchain_core.messages import SystemMessage
 
                 instruction = SystemMessage(content=(
                     "Answer using the current Neon tool result. "
