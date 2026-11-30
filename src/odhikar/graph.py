@@ -197,15 +197,171 @@ TOOL_MAP = {
 # ============================================================
 
 def chatbot(state: MessagesState):
+    # ODHIKAR_RAG_FIRST_ROUTER_V1
+    # Development-only deterministic RAG lookup.
+    # Production keeps its existing Gemini routing.
+    import re
+    from uuid import uuid4
+    from langchain_core.messages import AIMessage
+
+    from src.odhikar.active_tools import four_tools_enabled
+
+    history = state["messages"]
+
+    if four_tools_enabled() and (
+        "rag_lookup_traffic_offence_2018" in TOOL_MAP
+    ):
+        last_user_index = None
+
+        for index in range(len(history) - 1, -1, -1):
+            if getattr(history[index], "type", "") == "human":
+                last_user_index = index
+                break
+
+        if last_user_index is not None:
+            current_turn = history[last_user_index:]
+            question = str(
+                history[last_user_index].content
+            ).casefold()
+
+            already_used_rag = any(
+                getattr(msg, "type", "") == "tool"
+                and getattr(msg, "name", "") ==
+                    "rag_lookup_traffic_offence_2018"
+                for msg in current_turn
+            )
+
+            # Use specific offence terms to avoid running
+            # legal RAG on unrelated conversations.
+            offences = [
+                (
+                    "fitness certificate",
+                    [
+                        "fitness", "??????",
+                        "fitnes", "fitn??"
+                    ]
+                ),
+                (
+                    "vehicle registration",
+                    [
+                        "registration", "????????????",
+                        "???????", "registration chara"
+                    ]
+                ),
+                (
+                    "route permit",
+                    [
+                        "route permit", "??? ??????",
+                        "route parmit", "rut permit"
+                    ]
+                ),
+                (
+                    "driving licence",
+                    [
+                        "driving license", "driving licence",
+                        "????????", "license chara",
+                        "licence chara"
+                    ]
+                ),
+                (
+                    "motorcycle helmet",
+                    [
+                        "helmet", "??????", "helmet chara"
+                    ]
+                ),
+                (
+                    "speed limit",
+                    [
+                        "speeding", "speed limit",
+                        "???????", "???????? ???"
+                    ]
+                ),
+                (
+                    "traffic signal",
+                    [
+                        "traffic signal", "traffic light",
+                        "??????? ????????", "??? ????"
+                    ]
+                ),
+                (
+                    "illegal parking",
+                    [
+                        "parking", "???????"
+                    ]
+                )
+            ]
+
+            selected_offence = None
+
+            for offence_name, keywords in offences:
+                if any(key in question for key in keywords):
+                    selected_offence = offence_name
+                    break
+
+            vehicle = "unspecified"
+
+            if any(x in question for x in (
+                "motorcycle", "motorbike",
+                "bike", "??????????", "????"
+            )):
+                vehicle = "motorcycle"
+            elif any(x in question for x in (
+                "bus", "???"
+            )):
+                vehicle = "bus"
+            elif any(x in question for x in (
+                "truck", "?????", "lorry"
+            )):
+                vehicle = "truck"
+            elif any(x in question for x in (
+                "private car", "???????? ???",
+                "car", "???"
+            )):
+                vehicle = "car"
+
+            if selected_offence and not already_used_rag:
+                # Do not force another RAG call if Gemini
+                # has already requested one this turn.
+                pending_rag = any(
+                    getattr(msg, "type", "") == "ai"
+                    and any(
+                        call.get("name") ==
+                            "rag_lookup_traffic_offence_2018"
+                        for call in (
+                            getattr(msg, "tool_calls", []) or []
+                        )
+                    )
+                    for msg in current_turn
+                )
+
+                if not pending_rag:
+                    response = AIMessage(
+                        content="",
+                        tool_calls=[{
+                            "name":
+                                "rag_lookup_traffic_offence_2018",
+                            "args": {
+                                "offence": selected_offence,
+                                "vehicle_type": vehicle
+                            },
+                            "id": "rag_first_" + uuid4().hex,
+                            "type": "tool_call"
+                        }]
+                    )
+
+                    logger.info(
+                        "Development RAG-first routing: %s",
+                        selected_offence
+                    )
+
+                    return {"messages": [response]}
 
     messages = [
         SYSTEM_PROMPT,
-        *state["messages"]
+        *history
     ]
 
-    response = llm_with_tools.invoke(
-        messages
-    )
+    response = llm_with_tools.invoke(messages)
 
     return {
         "messages": [response]
