@@ -135,4 +135,101 @@ def safe_candidate_response(messages) -> str:
         "verified source evidence before confirmation.",
     ])
 
+
+    # ODHIKAR_CANDIDATE_TEXT_PREVIEW_V2
+    # Preserve all original safety checks and warning text.
+    import os
+    from pathlib import Path
+
+    if (
+        os.getenv(
+            "ODHIKAR_CANDIDATE_TEXT_PREVIEW", "0"
+        ).strip() == "1"
+        and chunk_ids
+    ):
+        corpus_path = (
+            Path(__file__).resolve().parent
+            / "legal_corpus"
+            / "road_transport_act_2018_rag_candidate_v4.jsonl"
+        )
+
+        if corpus_path.is_file():
+            matched = {}
+
+            with corpus_path.open(
+                encoding="utf-8-sig"
+            ) as handle:
+                for raw_line in handle:
+                    if not raw_line.strip():
+                        continue
+
+                    try:
+                        item = json.loads(raw_line)
+                    except (ValueError, TypeError):
+                        continue
+
+                    if not isinstance(item, dict):
+                        continue
+
+                    chunk_id = item.get("chunk_id")
+
+                    if (
+                        chunk_id in chunk_ids
+                        and isinstance(item.get("text"), str)
+                        and item.get("production_approved") is False
+                    ):
+                        matched[chunk_id] = item
+
+            lines.extend([
+                "",
+                "----- CANDIDATE GAZETTE TEXT PREVIEW -----",
+                "The passages below are unverified source text.",
+                "They are not confirmed current legal advice.",
+                "",
+            ])
+
+            displayed = 0
+
+            for chunk_id in sorted(chunk_ids):
+                item = matched.get(chunk_id)
+
+                if item is None:
+                    continue
+
+                passage = item["text"].strip()
+
+                if not passage:
+                    continue
+
+                displayed += 1
+
+                lines.extend([
+                    "Chunk: " + chunk_id,
+                    "Section: " + str(
+                        item.get("section", "unknown")
+                    ),
+                    "PDF page: " + str(
+                        item.get("page_start", "unknown")
+                    ),
+                    passage[:5000],
+                    "",
+                ])
+
+                if displayed >= 5:
+                    break
+
+            if displayed == 0:
+                lines.append(
+                    "No matching unapproved source text found."
+                )
+
+            lines.append(
+                "END OF UNVERIFIED CANDIDATE TEXT."
+            )
+        else:
+            lines.extend([
+                "",
+                "Local candidate corpus unavailable.",
+            ])
+
     return "\n".join(lines)
