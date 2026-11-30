@@ -23,17 +23,33 @@ DEVELOPMENT_ENVIRONMENTS = {
 
 
 def four_tools_enabled() -> bool:
+    """
+    Temporary production RAG testing.
+
+    Both switches must be enabled.
+    Candidate RAG is not verified legal authority.
+    """
     environment = str(settings.app_env).strip().lower()
+
     requested = (
-        os.getenv("ODHIKAR_ENABLE_FOUR_TOOLS", "")
-        .strip()
+        os.getenv("ODHIKAR_ENABLE_FOUR_TOOLS", "").strip()
         == "1"
     )
 
-    return (
-        environment in DEVELOPMENT_ENVIRONMENTS
-        and requested
-    )
+    if not requested:
+        return False
+
+    if environment in DEVELOPMENT_ENVIRONMENTS:
+        return True
+
+    if environment == "production":
+        return (
+            os.getenv(
+                "ODHIKAR_PRODUCTION_RAG_TEST", ""
+            ).strip() == "1"
+        )
+
+    return False
 
 
 def build_active_tools():
