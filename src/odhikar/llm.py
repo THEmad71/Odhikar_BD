@@ -3,7 +3,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from src.odhikar.config import settings
 
-from src.odhikar.langchain_tools import ODHIKAR_TOOLS
+from src.odhikar.active_tools import ACTIVE_ODHIKAR_TOOLS
 
 
 # 1. Initialize Gemini model
@@ -15,5 +15,5 @@ llm = ChatGoogleGenerativeAI(
 
 
 # 2. Bind Odhikar BD tools with Gemini
-llm_with_tools = llm.bind_tools(ODHIKAR_TOOLS)
+llm_with_tools = llm.bind_tools(ACTIVE_ODHIKAR_TOOLS)
 #check if the llm_with_tools is working properly

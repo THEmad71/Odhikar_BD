@@ -50,8 +50,13 @@ from src.odhikar.llm import (
     llm_with_tools
 )
 
-from src.odhikar.langchain_tools import (
-    ODHIKAR_TOOLS
+from src.odhikar.active_tools import (
+    ACTIVE_ODHIKAR_TOOLS,
+    CANDIDATE_RAG_TOOL_NAMES,
+)
+
+from src.odhikar.legal_answer_guard import (
+    safe_candidate_response,
 )
 
 
@@ -131,6 +136,23 @@ SYSTEM_PROMPT = SystemMessage(
 
     Use available tools to retrieve traffic-law information.
 
+    EXPERIMENTAL GAZETTE TOOL SAFETY:
+    Tools beginning with rag_ use an unverified candidate
+    transcription of the Road Transport Act 2018.
+
+    Never present candidate results as verified current law.
+    Never claim these results establish the legality of a fine.
+    Clearly distinguish candidate evidence from verified
+    database information.
+
+    Cite candidate chunk IDs when available.
+    If evidence is missing or conflicting, say so.
+    Do not invent sections, fines, imprisonment or citations.
+
+    For a fine claim, do not declare it lawful or unlawful
+    solely from experimental candidate evidence.
+
+
     Do not invent legal information.
 
     IMPORTANT CONVERSATION MEMORY RULES:
@@ -166,7 +188,7 @@ SYSTEM_PROMPT = SystemMessage(
 
 TOOL_MAP = {
     tool.name: tool
-    for tool in ODHIKAR_TOOLS
+    for tool in ACTIVE_ODHIKAR_TOOLS
 }
 
 
@@ -489,9 +511,29 @@ def ask_odhikar_graph(
 
     final_message = messages[-1]
 
-    return extract_text(
+    answer = extract_text(
         final_message.content
     )
+
+    # Restrict the check to the latest user turn.
+    latest_user_index = -1
+
+    for index, message in enumerate(messages):
+        if isinstance(message, HumanMessage):
+            latest_user_index = index
+
+    recent_messages = messages[latest_user_index + 1:]
+
+    used_candidate_rag = any(
+        isinstance(message, ToolMessage)
+        and message.name in CANDIDATE_RAG_TOOL_NAMES
+        for message in recent_messages
+    )
+
+    if used_candidate_rag:
+        return safe_candidate_response(recent_messages)
+
+    return answer
 
 
 # ============================================================
@@ -508,7 +550,7 @@ def get_graph_info():
             "tools"
         ],
 
-        "tool_count": len(ODHIKAR_TOOLS),
+        "tool_count": len(ACTIVE_ODHIKAR_TOOLS),
 
         "tool_execution": "custom",
 
