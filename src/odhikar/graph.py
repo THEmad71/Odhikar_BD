@@ -216,6 +216,235 @@ def chatbot(state: MessagesState):
 
     history = state["messages"]
 
+    # ODHIKAR_CLAIM_ROUTER_V1
+    import re
+    from uuid import uuid4
+
+    claim_human_index = next(
+        (
+            i for i in range(len(history)-1, -1, -1)
+            if getattr(history[i], "type", "") == "human"
+        ),
+        None
+    )
+
+    if claim_human_index is not None:
+
+        claim_question = str(
+            history[claim_human_index].content
+        ).casefold()
+
+        claim_turn = history[claim_human_index + 1:]
+
+        q = claim_question.translate(
+            str.maketrans(
+                "০১২৩৪৫৬৭৮৯",
+                "0123456789"
+            )
+        )
+
+        claim_cues = (
+            "police", "পুলিশ",
+            "chacche", "chay", "chaiche",
+            "চাচ্ছে", "চাইছে", "দাবি",
+            "claimed", "demand",
+            "দিতে বলছে"
+        )
+
+        is_claim = any(
+            cue in q for cue in claim_cues
+        )
+
+        amount_matches = list(re.finditer(
+            r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)"
+            r"\s*(k|হাজার|hajar|hazar)?"
+            r"\s*(?:taka|tk|bdt|টাকা)(?!\w)",
+            q
+        ))
+
+        if not amount_matches:
+            amount_matches = list(re.finditer(
+                r"(?<![\w.])(\d+(?:\.\d+)?)"
+                r"\s*(k|হাজার|hajar|hazar)(?!\w)",
+                q
+            ))
+
+        claimed_amount = None
+
+        if len(amount_matches) == 1:
+            match = amount_matches[0]
+
+            claimed_amount = float(
+                match.group(1).replace(",", "")
+            )
+
+            if match.group(2):
+                claimed_amount *= 1000
+
+        offence_aliases = {
+            "no_helmet": (
+                "helmet", "helmat", "হেলমেট"
+            ),
+            "registration_certificate_missing": (
+                "registration", "রেজিস্ট্রেশন",
+                "নিবন্ধন"
+            ),
+            "fitness_certificate_missing_or_expired": (
+                "fitness", "fitnes", "ফিটনেস"
+            ),
+            "route_permit_missing": (
+                "route permit", "route parmit",
+                "রুট পারমিট"
+            ),
+        }
+
+        matched_offences = [
+            key
+            for key, aliases in offence_aliases.items()
+            if any(alias in q for alias in aliases)
+        ]
+
+        claim_offence = (
+            matched_offences[0]
+            if len(matched_offences) == 1
+            else None
+        )
+
+        claim_name = None
+
+        if claim_offence == "no_helmet":
+            claim_name = "check_fine_claim"
+
+        elif claim_offence and four_tools_enabled():
+            claim_name = "rag_check_fine_claim_2018"
+
+        if (
+            is_claim
+            and claimed_amount is not None
+            and claim_name in TOOL_MAP
+        ):
+
+            completed_claim = any(
+                getattr(m, "type", "") == "tool"
+                and getattr(m, "name", "") == claim_name
+                for m in claim_turn
+            )
+
+            if completed_claim:
+
+                if claim_name == "check_fine_claim":
+                    from src.odhikar.llm import llm
+
+                    response = llm.invoke([
+                        SYSTEM_PROMPT,
+                        SystemMessage(content=(
+                            "Use the current Neon claim result. "
+                            "Do not invent legal facts. "
+                            "A recorded maximum fine does not "
+                            "establish whether a demand is lawful. "
+                            "Explain the receipt and case status. "
+                            "Answer in the user's language."
+                        )),
+                        *history
+                    ])
+
+                    return {"messages": [response]}
+
+                from src.odhikar.legal_answer_guard import (
+                    safe_candidate_response,
+                )
+
+                return {
+                    "messages": [
+                        AIMessage(content=
+                            safe_candidate_response(claim_turn)
+                        )
+                    ]
+                }
+
+            if not claim_turn:
+
+                receipt_no = (
+                    "no receipt" in q
+                    or "receipt dey nai" in q
+                    or "receipt dei nai" in q
+                    or "রসিদ দেয়নি" in q
+                    or "রসিদ দেয়নি" in q
+                    or "রসিদ বা মামলা নম্বর দেয়নি" in q
+                    or "receipt ba case number dey nai" in q
+                )
+
+                receipt_yes = any(
+                    x in q for x in (
+                        "receipt given",
+                        "received a receipt",
+                        "রসিদ পেয়েছি",
+                        "রসিদ পেয়েছি"
+                    )
+                )
+
+                case_no = any(
+                    x in q for x in (
+                        "no case number",
+                        "case number dey nai",
+                        "case number dei nai",
+                        "মামলা নম্বর দেয়নি",
+                        "মামলা নম্বর দেয়নি"
+                    )
+                )
+
+                case_yes = any(
+                    x in q for x in (
+                        "case number given",
+                        "received a case number",
+                        "মামলা নম্বর পেয়েছি",
+                        "মামলা নম্বর পেয়েছি"
+                    )
+                )
+
+                if (
+                    receipt_yes == receipt_no
+                    or case_yes == case_no
+                ):
+                    return {
+                        "messages": [
+                            AIMessage(content=(
+                                "জরিমানার দাবি যাচাই করতে "
+                                "বলুন, পুলিশ কি রসিদ "
+                                "এবং মামলা নম্বর দিয়েছে? "
+                                "জরিমানার পরিমাণ ও অপরাধসহ "
+                                "তথ্যগুলো উল্লেখ করুন।"
+                            ))
+                        ]
+                    }
+
+                logger.info(
+                    "CLAIM ROUTER: tool=%s offence=%s",
+                    claim_name,
+                    claim_offence
+                )
+
+                return {
+                    "messages": [
+                        AIMessage(
+                            content="",
+                            tool_calls=[{
+                                "name": claim_name,
+                                "args": {
+                                    "offence_id": claim_offence,
+                                    "claimed_amount": claimed_amount,
+                                    "receipt_given": receipt_yes,
+                                    "case_number_given": case_yes
+                                },
+                                "id": "claim_" + uuid4().hex,
+                                "type": "tool_call"
+                            }]
+                        )
+                    ]
+                }
+
+
+
     # ODHIKAR_NEON_HELMET_ROUTE_V1
     from langchain_core.messages import AIMessage
     from uuid import uuid4
