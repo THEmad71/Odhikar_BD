@@ -1247,3 +1247,139 @@ def get_usage_status(
         "remaining": quota.remaining,
         "reset_at": quota.reset_at,
     }
+
+
+
+# ============================================================
+# EXPERIMENTAL CANDIDATE RAG API - STEP 7B-45C
+# ============================================================
+# Disabled by default.
+# Not available in production environment.
+# Member authentication + CSRF + quota required.
+# No changes to existing chat routes.
+# ============================================================
+
+from pydantic import StrictBool
+
+
+class CandidateRAGLookupRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    question: str = Field(
+        min_length=1,
+        max_length=2000,
+    )
+
+    vehicle_type: str = Field(
+        default="unspecified",
+        min_length=1,
+        max_length=100,
+    )
+
+
+class CandidateRAGClaimRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+    )
+
+    offence_id: Literal[
+        "registration_certificate_missing",
+        "fitness_certificate_missing_or_expired",
+        "route_permit_missing",
+    ]
+
+    claimed_amount: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+    )
+
+    receipt_given: StrictBool
+    case_number_given: StrictBool
+
+
+def require_candidate_rag_enabled() -> None:
+    """
+    Explicit opt-in for local/development testing only.
+
+    Never expose this unverified RAG pathway
+    in the production environment.
+    """
+
+    environment = settings.app_env.strip().lower()
+
+    enabled = (
+        os.getenv(
+            "ODHIKAR_ENABLE_CANDIDATE_RAG_API",
+            "",
+        ).strip() == "1"
+    )
+
+    if environment not in {
+        "development",
+        "dev",
+        "local",
+        "testing",
+        "test",
+    } or not enabled:
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint not available.",
+        )
+
+
+@app.post(
+    "/experimental/rag-2018/lookup",
+    include_in_schema=False,
+)
+def experimental_rag_lookup_2018(
+    payload: CandidateRAGLookupRequest,
+    context: dict = Depends(require_csrf),
+):
+    require_candidate_rag_enabled()
+
+    enforce_member_quota(
+        context["user"]["user_id"]
+    )
+
+    from src.odhikar.legal_rag_graph_2018 import (
+        run_candidate_lookup,
+    )
+
+    result = run_candidate_lookup(
+        question=payload.question,
+        vehicle_type=payload.vehicle_type,
+    )
+
+    return result
+
+
+@app.post(
+    "/experimental/rag-2018/claim",
+    include_in_schema=False,
+)
+def experimental_rag_claim_2018(
+    payload: CandidateRAGClaimRequest,
+    context: dict = Depends(require_csrf),
+):
+    require_candidate_rag_enabled()
+
+    enforce_member_quota(
+        context["user"]["user_id"]
+    )
+
+    from src.odhikar.legal_rag_graph_2018 import (
+        run_candidate_claim,
+    )
+
+    result = run_candidate_claim(
+        offence_id=payload.offence_id,
+        claimed_amount=payload.claimed_amount,
+        receipt_given=payload.receipt_given,
+        case_number_given=payload.case_number_given,
+    )
+
+    return result

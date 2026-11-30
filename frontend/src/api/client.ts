@@ -102,3 +102,55 @@ export const chatApi = {
   send: (mode: Mode, id: string, message: string) => mutation<ChatResponse>(mode, mode === "guest" ? "/guest/chat" : "/chat", "POST", { thread_id: id, message }),
   delete: (id: string) => mutation<{ status: string }>("member", `/threads/${encodeURIComponent(id)}`, "DELETE"),
 };
+
+
+
+// Experimental 2018 Gazette RAG.
+// Member session + CSRF required.
+// Candidate evidence only; not verified current law.
+
+export type CandidateRagResult = {
+  status: string;
+  tool_used: string | null;
+  source_type: string;
+  production_approved: false;
+  current_law_verified: false;
+  maximum_fine_verified: false;
+  legal_conclusion: false;
+  reason: string | null;
+  evidence: Record<string, unknown> | null;
+};
+
+export const candidateRagApi = {
+  lookup: (question: string, vehicleType = "unspecified") =>
+    mutation<CandidateRagResult>(
+      "member",
+      "/experimental/rag-2018/lookup",
+      "POST",
+      {
+        question,
+        vehicle_type: vehicleType,
+      },
+    ),
+
+  claim: (
+    offenceId:
+      | "registration_certificate_missing"
+      | "fitness_certificate_missing_or_expired"
+      | "route_permit_missing",
+    claimedAmount: number,
+    receiptGiven: boolean,
+    caseNumberGiven: boolean,
+  ) =>
+    mutation<CandidateRagResult>(
+      "member",
+      "/experimental/rag-2018/claim",
+      "POST",
+      {
+        offence_id: offenceId,
+        claimed_amount: claimedAmount,
+        receipt_given: receiptGiven,
+        case_number_given: caseNumberGiven,
+      },
+    ),
+};

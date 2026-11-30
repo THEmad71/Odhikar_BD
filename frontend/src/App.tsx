@@ -1,3 +1,4 @@
+import CandidateRagTestPanel from "./CandidateRagTestPanel";
 import DraftPreviewPanel from "./DraftPreviewPanel";
 import {
   useEffect,
@@ -1032,6 +1033,11 @@ if (
             </section>
           )}
         </main>
+
+        {/* DEVELOPMENT-ONLY GAZETTE RAG TEST */}
+        {import.meta.env.DEV && mode === "member" && (
+          <CandidateRagTestPanel />
+        )}
 
         {/* MESSAGE COMPOSER */}
 
