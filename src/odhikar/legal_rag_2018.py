@@ -230,6 +230,69 @@ class LegalRAG2018:
             score = similarity + registration_rule_boost(query, record)
             scored.append((score, index))
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
+
+        # ODHIKAR_LINKED_PENALTY_RETRIEVAL_V1
+        from src.odhikar.legal_penalty_mapping_2018 import (
+            penalty_candidate_2018,
+        )
+
+        normalized_query = normalize_text(query)
+
+        offence_map = {
+            "registration_certificate_missing": (
+                "registration", "????????????", "???????"
+            ),
+            "fitness_certificate_missing_or_expired": (
+                "fitness", "??????"
+            ),
+            "route_permit_missing": (
+                "route permit", "??? ??????"
+            ),
+        }
+
+        matching_keys = [
+            key for key, aliases in offence_map.items()
+            if any(alias in normalized_query for alias in aliases)
+        ]
+
+        if len(matching_keys) == 1:
+            try:
+                mapping = penalty_candidate_2018(
+                    matching_keys[0],
+                    records=self.records,
+                )
+
+                priority_ids = [
+                    mapping["rule_citation"]["chunk_id"],
+                    mapping["penalty_citation"]["chunk_id"],
+                ]
+
+                original_scores = dict(
+                    (index, score) for score, index in scored
+                )
+
+                priority_indices = [
+                    index
+                    for chunk_id in priority_ids
+                    for index, record in enumerate(self.records)
+                    if record["chunk_id"] == chunk_id
+                ]
+
+                if len(priority_indices) == 2:
+                    scored = [
+                        (original_scores.get(index, 0.0), index)
+                        for index in priority_indices
+                    ] + [
+                        (score, index)
+                        for score, index in scored
+                        if index not in priority_indices
+                    ]
+
+            except (ValueError, OSError, KeyError, TypeError):
+                # Keep ordinary candidate retrieval.
+                # Never approve unverified evidence.
+                pass
+
         hits = []
         for score, index in scored[:top_k]:
             record = self.records[index]

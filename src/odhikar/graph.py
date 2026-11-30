@@ -215,6 +215,85 @@ def chatbot(state: MessagesState):
 
     history = state["messages"]
 
+    # ODHIKAR_NEON_HELMET_ROUTE_V1
+    from langchain_core.messages import AIMessage
+    from uuid import uuid4
+
+    last_human = next(
+        (
+            i for i in range(len(history) - 1, -1, -1)
+            if getattr(history[i], "type", "") == "human"
+        ),
+        None
+    )
+
+    if last_human is not None:
+        question = str(history[last_human].content).casefold()
+        current_turn = history[last_human + 1:]
+
+        helmet_query = any(
+            word in question
+            for word in ("helmet", "??????", "helmat")
+        )
+
+        legal_query = any(
+            word in question
+            for word in (
+                "fine", "police", "taka", "legal",
+                "jorimana", "shasti", "???????",
+                "?????", "??????", "????"
+            )
+        )
+
+        if helmet_query and legal_query:
+            neon_name = "lookup_traffic_offence"
+
+            if not current_turn and neon_name in TOOL_MAP:
+                logger.info("NEON-FIRST: no_helmet")
+
+                return {
+                    "messages": [
+                        AIMessage(
+                            content="",
+                            tool_calls=[{
+                                "name": neon_name,
+                                "args": {
+                                    "offence": "no_helmet",
+                                    "vehicle_type": "motorcycle"
+                                },
+                                "id": "neon_" + uuid4().hex,
+                                "type": "tool_call"
+                            }]
+                        )
+                    ]
+                }
+
+            if any(
+                getattr(m, "type", "") == "tool"
+                and getattr(m, "name", "") == neon_name
+                for m in current_turn
+            ):
+                from src.odhikar.llm import llm
+                from langchain_core.messages import SystemMessage
+
+                instruction = SystemMessage(content=(
+                    "Answer using the current Neon tool result. "
+                    "Do not invent legal sections or penalties. "
+                    "If lookup failed, clearly say so. "
+                    "A statutory maximum is not a fixed fine. "
+                    "Do not assume receipt or case number status. "
+                    "Respond naturally in the user's language."
+                ))
+
+                response = llm.invoke([
+                    SYSTEM_PROMPT,
+                    instruction,
+                    *history
+                ])
+
+                return {"messages": [response]}
+
+
     rag_name = "rag_lookup_traffic_offence_2018"
 
     if four_tools_enabled() and rag_name in TOOL_MAP:

@@ -49,7 +49,7 @@ def _collect_chunk_ids(value, found):
             _collect_chunk_ids(child, found)
 
 
-def safe_candidate_response(messages) -> str:
+def _original_candidate_response(messages) -> str:
     candidate_messages = [
         message
         for message in messages
@@ -233,3 +233,106 @@ def safe_candidate_response(messages) -> str:
             ])
 
     return "\n".join(lines)
+
+
+# ODHIKAR_CLEAN_CANDIDATE_RESPONSE_V2
+
+def safe_candidate_response(messages) -> str:
+    import os
+
+    original = _original_candidate_response(messages)
+
+    if os.getenv(
+        "ODHIKAR_CANDIDATE_TEXT_PREVIEW", "0"
+    ).strip() == "1":
+        return original
+
+    # Preserve fail-closed validation responses.
+    if not original.startswith(
+        "EXPERIMENTAL GAZETTE EVIDENCE"
+    ):
+        return original
+
+    from src.odhikar.legal_penalty_mapping_2018 import (
+        penalty_candidate_2018,
+        OFFENCE_SPECS,
+    )
+
+    chunk_ids = set()
+
+    for message in messages:
+        if (
+            isinstance(message, ToolMessage)
+            and message.name in CANDIDATE_RAG_TOOL_NAMES
+        ):
+            try:
+                payload = json.loads(message.content)
+
+                _collect_chunk_ids(
+                    payload.get("candidate_evidence", []),
+                    chunk_ids,
+                )
+
+            except (ValueError, TypeError, AttributeError):
+                continue
+
+    matched = []
+
+    for key in OFFENCE_SPECS:
+        try:
+            item = penalty_candidate_2018(key)
+
+            required = {
+                item["rule_citation"]["chunk_id"],
+                item["penalty_citation"]["chunk_id"],
+            }
+
+            if required.issubset(chunk_ids):
+                matched.append(item)
+
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+
+    if len(matched) != 1:
+        return (
+            "প্রাসঙ্গিক গেজেট তথ্য পাওয়া গেছে। "
+            "তবে অপরাধ ও শাস্তির বিধান সম্পূর্ণভাবে "
+            "যাচাই করা সম্ভব হয়নি।\\n\\n"
+            "Candidate evidence only. "
+            "NOT VERIFIED CURRENT LAW.\\n"
+            "Source references: "
+            + ", ".join(sorted(chunk_ids))
+        )
+
+    item = matched[0]
+
+    rule = item["rule_section"]
+    subsection = item["rule_subsection"]
+    penalty = item["penalty_section"]
+
+    rule_id = item["rule_citation"]["chunk_id"]
+    penalty_id = item["penalty_citation"]["chunk_id"]
+
+    return (
+        "**প্রাথমিক আইনি তথ্য (যাচাইাধীন)**\\n\\n"
+
+        "সড়ক পরিবহন আইন, ২০১৮-এর সংগৃহীত "
+        "গেজেট পাঠ অনুযায়ী:\\n\\n"
+
+        f"**১. সংশ্লিষ্ট বিধান: ধারা {rule}({subsection})**"
+        f"\\n{item['rule_evidence']}\\n\\n"
+
+        f"**২. শাস্তির বিধান: ধারা {penalty}**"
+        f"\\n{item['penalty_evidence']}\\n\\n"
+
+        "**৩. উৎস:** সড়ক পরিবহন আইন, ২০১৮।\\n"
+        f"Source references: {rule_id}, {penalty_id}\\n\\n"
+
+        "**সতর্কতা:** এই তথ্য যাচাইাধীন। "
+        "মূল সরকারি গেজেট ও বর্তমানে কার্যকর আইন "
+        "থেকে স্বাধীন যাচাই এখনো সম্পন্ন হয়নি। "
+        "এটি চূড়ান্ত আইনি সিদ্ধান্ত নয়।\\n\\n"
+
+        "EXPERIMENTAL GAZETTE EVIDENCE - "
+        "NOT VERIFIED CURRENT LAW."
+    )
