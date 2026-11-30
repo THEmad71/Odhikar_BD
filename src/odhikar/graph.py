@@ -320,7 +320,11 @@ def chatbot(state: MessagesState):
                 if already_requested:
                     break
 
-            if selected_offence and not already_requested:
+            if (
+                selected_offence
+                and selected_offence != "motorcycle helmet"
+                and not already_requested
+            ):
 
                 logger.info(
                     "RAG-FIRST ROUTE: offence=%s vehicle=%s",
